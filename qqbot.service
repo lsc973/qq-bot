@@ -1,0 +1,48 @@
+# QQ 机器人 systemd 服务单元（Linux 常驻部署）
+#
+# 安装步骤：
+#   1. 把项目放到 /opt/qqbot
+#   2. 建一个专用用户：sudo useradd -r -s /usr/sbin/nologin qqbot
+#   3. 装依赖：sudo -u qqbot python3 -m pip install -r /opt/qqbot/requirements.txt
+#   4. 配凭据：把 .env 放到 /opt/qqbot/.env（内容见 .env.example），
+#      并确保 qqbot 用户能写日志目录：sudo mkdir -p /opt/qqbot/logs && sudo chown -R qqbot /opt/qqbot
+#   5. 安装服务：
+#        sudo cp qqbot.service /etc/systemd/system/
+#        sudo systemctl daemon-reload
+#        sudo systemctl enable --now qqbot
+#   6. 看日志：journalctl -u qqbot -f
+#        （程序自己的日志在 /opt/qqbot/logs/bot.log）
+
+[Unit]
+Description=QQ Bot (fixed reply)
+Documentation=file:/opt/qqbot/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=qqbot
+WorkingDirectory=/opt/qqbot
+
+# 从 .env 注入 QQ_BOT_APPID / QQ_BOT_SECRET（前面的 - 表示文件不存在也不报错）
+EnvironmentFile=-/opt/qqbot/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONUTF8=1
+
+ExecStart=/usr/bin/python3 /opt/qqbot/bot.py
+
+# 崩溃自动重启
+Restart=always
+RestartSec=5
+
+StandardOutput=journal
+StandardError=journal
+
+# 基本加固：只读文件系统 + 私有临时目录
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

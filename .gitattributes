@@ -1,0 +1,17 @@
+# 行尾约定：Windows 上 clone 后 .sh 也必须是 LF，否则 Linux 报 bad interpreter
+*.sh      text eol=lf
+*.service text eol=lf
+Dockerfile text eol=lf
+
+# Windows 批处理必须 CRLF，否则 cmd 解析出错
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+
+# 二进制，git 不要尝试做行尾转换或文本 diff
+*.gguf    binary
+*.zip     binary
+*.tar.gz  binary
+*.pyd     binary
+*.exe     binary
+*.so      binary
+*.so.*    binary

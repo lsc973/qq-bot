@@ -1,0 +1,1457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QQ 机器人 · 控制台</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --panel-2: #1e222b;
+    --line: #272c36;
+    --text: #e6e9ef;
+    --muted: #8b93a3;
+    --accent: #4c8dff;
+    --accent-2: #3a6fd8;
+    --ok: #35c26b;
+    --warn: #e5a13a;
+    --err: #e5544b;
+    --bubble-bot: #232833;
+    --bubble-me: #2d5bd7;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI",
+          "Microsoft YaHei", "PingFang SC", sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 18px;
+    height: 56px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: .2px;
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--err);
+    box-shadow: 0 0 0 3px rgba(229,84,75,.15);
+    transition: .3s;
+  }
+  .dot.on {
+    background: var(--ok);
+    box-shadow: 0 0 0 3px rgba(53,194,107,.15);
+  }
+  .chips { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+  .chip {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 4px 11px;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .chip b { color: var(--text); font-weight: 600; }
+  .chip.accent b { color: var(--accent); }
+
+  /* 最近一次发送失败的横幅 */
+  .errbar {
+    display: none;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 16px;
+    background: rgba(229,84,75,.12);
+    border-bottom: 1px solid rgba(229,84,75,.35);
+    font-size: 12px;
+    color: #ffb3ad;
+    flex-shrink: 0;
+    line-height: 1.6;
+  }
+  .errbar.show { display: flex; }
+  .errbar .eb-text {
+    flex: 1;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .errbar .eb-head { font-weight: 600; display: block; margin-bottom: 2px; }
+  .errbar .eb-x {
+    background: none; border: none; color: inherit;
+    cursor: pointer; font-size: 16px; line-height: 1;
+    padding: 0 2px; font-family: inherit; opacity: .7;
+    flex-shrink: 0;
+  }
+  .errbar .eb-x:hover { opacity: 1; }
+
+  /* ---------- 主体 ---------- */
+  main { flex: 1; display: flex; min-height: 0; }
+
+  aside {
+    width: 268px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .side-head {
+    padding: 14px 16px 10px;
+    font-size: 12px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .side-body { flex: 1; overflow-y: auto; padding: 10px; }
+  .side-body::-webkit-scrollbar { width: 8px; }
+  .side-body::-webkit-scrollbar-thumb {
+    background: #2c323d; border-radius: 4px;
+  }
+
+  .contact {
+    padding: 9px 11px;
+    border-radius: 9px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    margin-bottom: 4px;
+    transition: .12s;
+  }
+  .contact:hover { background: var(--panel-2); }
+  .contact.active {
+    background: rgba(76,141,255,.12);
+    border-color: rgba(76,141,255,.35);
+  }
+  .contact .who {
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .contact .meta {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+    display: flex;
+    gap: 6px;
+  }
+  .badge {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--panel-2);
+    color: var(--muted);
+    border: 1px solid var(--line);
+  }
+  .badge.group { color: #7fb1ff; border-color: rgba(76,141,255,.3); }
+
+  .side-foot {
+    border-top: 1px solid var(--line);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .side-foot input {
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: 7px;
+    padding: 7px 9px;
+    font-size: 12px;
+    font-family: inherit;
+  }
+  .side-foot input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .row { display: flex; gap: 6px; }
+  .row input { flex: 1; }
+  .row button { flex-shrink: 0; }
+  .row button.wide { flex: 1; width: 100%; }
+  .field-label {
+    font-size: 10.5px;
+    color: #6b7383;
+    margin: 2px 0 -2px 2px;
+    letter-spacing: .3px;
+  }
+
+  /* ---------- 聊天区 ---------- */
+  section.chat {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .chat-head {
+    height: 46px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    flex-shrink: 0;
+    font-size: 13px;
+  }
+  .chat-head .name { font-weight: 600; }
+  .chat-head .hint { color: var(--muted); font-size: 12px; }
+
+  #messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  #messages::-webkit-scrollbar { width: 9px; }
+  #messages::-webkit-scrollbar-thumb {
+    background: #2c323d; border-radius: 5px;
+  }
+
+  .msg { display: flex; gap: 10px; max-width: 78%; }
+  .msg.me { align-self: flex-end; flex-direction: row-reverse; }
+  .avatar {
+    width: 30px; height: 30px;
+    border-radius: 8px;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 600;
+    background: var(--panel-2);
+    color: var(--muted);
+  }
+  .msg.me .avatar { background: var(--accent-2); color: #fff; }
+  .bubble {
+    background: var(--bubble-bot);
+    border-radius: 11px;
+    padding: 9px 13px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+  .msg.me .bubble {
+    background: var(--bubble-me);
+    color: #fff;
+  }
+  .stamp {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+    padding: 0 3px;
+  }
+  .msg.me .stamp { text-align: right; }
+
+  .system {
+    align-self: center;
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 4px 14px;
+  }
+  .system.err { color: #ff9b94; border-color: rgba(229,84,75,.4); }
+  /* 多行的错误说明：不要胶囊形状，要左对齐、能换行 */
+  .system.block {
+    border-radius: 10px;
+    align-self: stretch;
+    max-width: 100%;
+    white-space: pre-wrap;
+    word-break: break-word;
+    text-align: left;
+    line-height: 1.65;
+    padding: 10px 14px;
+    font-family: var(--mono, ui-monospace, Consolas, monospace);
+    font-size: 11.5px;
+  }
+  .system .sys-head {
+    display: block;
+    font-family: inherit;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  /* ---------- 输入区 ---------- */
+  .composer {
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+    padding: 12px 16px 14px;
+    flex-shrink: 0;
+  }
+  .composer .box {
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+  }
+  textarea {
+    flex: 1;
+    resize: none;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    color: var(--text);
+    padding: 10px 13px;
+    font: inherit;
+    font-size: 13.5px;
+    max-height: 150px;
+    min-height: 42px;
+    line-height: 1.5;
+  }
+  textarea:focus { outline: none; border-color: var(--accent); }
+
+  button {
+    background: var(--accent);
+    border: none;
+    color: #fff;
+    border-radius: 9px;
+    padding: 10px 18px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: .15s;
+  }
+  button:hover { background: var(--accent-2); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+  button.ghost:hover { background: #252a34; }
+
+  .tips {
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .tips code {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 11px;
+    color: #9fc0ff;
+  }
+  .switch {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .switch input { accent-color: var(--accent); cursor: pointer; }
+  .switch:hover { color: var(--text); }
+
+  /* ---------- 日志抽屉 ---------- */
+  .logbar {
+    height: 30px;
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    user-select: none;
+  }
+  .logbar:hover { color: var(--text); }
+  #logs {
+    height: 0;
+    overflow-y: auto;
+    background: #0b0d11;
+    border-top: 1px solid var(--line);
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.65;
+    padding: 0 16px;
+    transition: height .18s ease;
+    flex-shrink: 0;
+  }
+  #logs.open { height: 190px; padding: 10px 16px; }
+  #logs::-webkit-scrollbar { width: 8px; }
+  #logs::-webkit-scrollbar-thumb { background: #22262e; border-radius: 4px; }
+  .ln { white-space: pre-wrap; word-break: break-word; }
+  .ln .t { color: #5b6474; }
+  .ln.INFO  { color: #9aa4b5; }
+  .ln.WARNING { color: var(--warn); }
+  .ln.ERROR, .ln.CRITICAL { color: var(--err); }
+  .ln.DEBUG { color: #5f6878; }
+
+  /* ---------- 日志搜索面板 ---------- */
+  .searchbar {
+    display: none;
+    gap: 8px;
+    align-items: center;
+    padding: 9px 16px;
+    background: #12151b;
+    border-top: 1px solid var(--line);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .searchbar.open { display: flex; }
+  .searchbar input[type=text] {
+    flex: 1;
+    min-width: 180px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: 7px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 12.5px;
+  }
+  .searchbar input[type=text]:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .searchbar select {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: 7px;
+    padding: 6px 8px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .searchbar select:focus { outline: none; border-color: var(--accent); }
+  .searchbar button { padding: 6px 13px; font-size: 12px; }
+
+  .searchinfo {
+    padding: 0 16px 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+    background: #12151b;
+    display: none;
+    flex-shrink: 0;
+  }
+  .searchinfo.open { display: block; }
+
+  #logs.searchmode { height: 260px; padding: 10px 16px; }
+  .ln mark {
+    background: rgba(229,161,58,.35);
+    color: #ffd98a;
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+  .ln .src {
+    color: #4a6a9a;
+    font-size: 10.5px;
+    margin-left: 6px;
+  }
+
+  /* ---------- 帮助按钮 ---------- */
+  .helpbtn {
+    width: 26px; height: 26px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    line-height: 1;
+    padding: 0;
+    transition: .15s;
+  }
+  .helpbtn:hover {
+    color: var(--text);
+    border-color: var(--accent);
+    background: rgba(76,141,255,.14);
+  }
+
+  /* ---------- 说明弹层 ---------- */
+  .modal-mask {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.58);
+    display: none;
+    align-items: center; justify-content: center;
+    z-index: 50;
+    padding: 24px;
+  }
+  .modal-mask.open { display: flex; }
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    width: min(780px, 100%);
+    max-height: 86vh;
+    display: flex; flex-direction: column;
+    box-shadow: 0 18px 60px rgba(0,0,0,.6);
+  }
+  .modal-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 13px 18px;
+    border-bottom: 1px solid var(--line);
+    font-weight: 600;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+  .modal-head .x {
+    margin-left: auto;
+    background: none; border: none;
+    color: var(--muted); font-size: 22px;
+    cursor: pointer; line-height: 1;
+    padding: 0 2px;
+    font-family: inherit;
+  }
+  .modal-head .x:hover { color: var(--text); }
+  .modal-body {
+    padding: 16px 22px 24px;
+    overflow-y: auto;
+    font-size: 13px;
+    line-height: 1.72;
+  }
+  .modal-body::-webkit-scrollbar { width: 9px; }
+  .modal-body::-webkit-scrollbar-thumb {
+    background: #2c323d; border-radius: 5px;
+  }
+  .modal-body h3 {
+    font-size: 13px; margin: 22px 0 8px;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .modal-body h3:first-child { margin-top: 0; }
+  .modal-body p { margin: 0 0 9px; color: #c3cad6; }
+  .modal-body ul, .modal-body ol { margin: 0 0 10px; padding-left: 21px; color: #c3cad6; }
+  .modal-body li { margin-bottom: 5px; }
+  .modal-body code {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 12px;
+    color: #ffd98a;
+    white-space: nowrap;
+  }
+  .modal-body table {
+    width: 100%; border-collapse: collapse;
+    margin: 4px 0 14px; font-size: 12.5px;
+  }
+  .modal-body th, .modal-body td {
+    border: 1px solid var(--line);
+    padding: 6px 9px;
+    text-align: left;
+    vertical-align: top;
+    color: #c3cad6;
+  }
+  .modal-body th { background: var(--panel-2); color: var(--muted); font-weight: 500; }
+  .modal-body td:first-child { white-space: nowrap; color: var(--text); }
+  .modal-body .note {
+    background: rgba(76,141,255,.09);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 6px 6px 0;
+    padding: 8px 12px;
+    margin: 10px 0 14px;
+    color: #c3cad6;
+  }
+  .modal-body .warn {
+    background: rgba(229,161,58,.09);
+    border-left: 3px solid var(--warn);
+    border-radius: 0 6px 6px 0;
+    padding: 8px 12px;
+    margin: 10px 0 14px;
+    color: #c3cad6;
+  }
+  .modal-body .codeblock {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 10px 13px;
+    margin: 8px 0 12px;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.65;
+    color: #b9c2d0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-x: auto;
+  }
+
+  /* 字段下方的小字说明 */
+  .hintline {
+    font-size: 10.5px;
+    color: #6b7383;
+    line-height: 1.5;
+    margin: -3px 2px 1px;
+  }
+
+  @media (max-width: 820px) {
+    aside { display: none; }
+    .chips { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="dot" id="dot"></span>
+    QQ 机器人 · 控制台
+  </div>
+  <div class="chips">
+    <div class="chip" id="chip-model">模型 <b>—</b></div>
+    <div class="chip accent" id="chip-prob">概率 <b>—</b></div>
+    <div class="chip" id="chip-nicks">认得 <b>—</b></div>
+    <div class="chip" id="chip-groups">认得 <b>—</b></div>
+    <div class="chip" id="chip-uptime">运行 <b>—</b></div>
+  </div>
+  <button class="helpbtn" onclick="openHelp()" title="使用说明">?</button>
+</header>
+
+<div class="errbar" id="errbar">
+  <div class="eb-text" id="errbar-text"></div>
+  <button class="eb-x" onclick="hideErr()" title="关闭">×</button>
+</div>
+
+<main>
+  <aside>
+    <div class="side-head">会话</div>
+    <div class="side-body" id="contacts"></div>
+    <div class="side-foot">
+      <div class="field-label">我是谁（用户 openid）</div>
+      <div class="row">
+        <input id="me-input" placeholder="填你的 openid">
+        <button class="ghost" onclick="applyMe()">切换</button>
+      </div>
+      <div class="hintline">单聊就是填你自己的 openid；进群时填「你在群里的成员 openid」。</div>
+
+      <div class="field-label">在哪个群（群 openid，留空 = 单聊）</div>
+      <div class="row">
+        <input id="group-input" placeholder="留空就是单聊">
+        <button class="ghost" onclick="applyGroup()">进群</button>
+      </div>
+      <div class="hintline">群聊要「群 openid + 成员 openid」两个都填；群 openid 在日志里看到的那一串就是。</div>
+
+      <div class="row">
+        <button class="ghost wide" onclick="clearIdentity()">清空身份（回到默认）</button>
+      </div>
+      <div class="hintline">不确定填什么？点右上角 <b style="color:#8b93a3">?</b> 看说明。</div>
+    </div>
+  </aside>
+
+  <section class="chat">
+    <div class="chat-head">
+      <span class="name" id="peer-name">—</span>
+      <span class="badge" id="peer-scene">QQ单聊</span>
+      <span class="hint" id="peer-hint"></span>
+    </div>
+
+    <div id="messages"></div>
+
+    <div class="composer">
+      <div class="box">
+        <textarea id="input" rows="1"
+          placeholder="打字发消息，回车发送（Shift+回车换行）"></textarea>
+        <button id="send-btn" onclick="send()">发送</button>
+      </div>
+      <div class="tips">
+        <span><code>/状态</code> <code>/概率 30</code> <code>/模型</code> <code>/禁言</code> 跟 QQ 里一样</span>
+        <span>Ctrl+Enter 也可发送</span>
+        <label class="switch">
+          <input type="checkbox" id="as-bot">
+          <span>以机器人身份主动发送</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="logbar" onclick="toggleLogs()">
+      <span id="log-toggle">▸ 日志</span>
+      <span id="log-last"></span>
+    </div>
+
+    <div class="searchbar" id="searchbar">
+      <input type="text" id="q" placeholder="搜日志…（空格分隔多个词，全部匹配）"
+             onkeydown="if(event.key==='Enter')doSearch()">
+      <select id="q-level">
+        <option value="">全部级别</option>
+        <option value="ERROR">ERROR</option>
+        <option value="WARNING">WARNING</option>
+        <option value="INFO">INFO</option>
+        <option value="DEBUG">DEBUG</option>
+      </select>
+      <select id="q-days">
+        <option value="0">全部时间</option>
+        <option value="1">最近 1 天</option>
+        <option value="7">最近 7 天</option>
+        <option value="30">最近 30 天</option>
+      </select>
+      <select id="q-source">
+        <option value="both">内存 + 文件</option>
+        <option value="file">只搜文件</option>
+        <option value="buffer">只搜内存</option>
+      </select>
+      <button onclick="doSearch()">搜索</button>
+      <button class="ghost" onclick="clearSearch()">清空</button>
+    </div>
+    <div class="searchinfo" id="searchinfo"></div>
+
+    <div id="logs"></div>
+  </section>
+</main>
+
+<!-- ---------- 使用说明 ---------- -->
+<div class="modal-mask" id="help-mask" onclick="if(event.target===this)closeHelp()">
+  <div class="modal">
+    <div class="modal-head">
+      <span>使用说明</span>
+      <button class="x" onclick="closeHelp()" title="关闭">×</button>
+    </div>
+    <div class="modal-body">
+
+      <h3>这个页面是什么</h3>
+      <p>它是机器人的本地控制台。在这里打字，等于<b>假装有人给机器人发消息</b>，
+         能看到机器人会怎么回 —— 但<b>不会真的发到 QQ</b>（除非勾选「以机器人身份主动发送」）。
+         用来调提示词、试指令、看限速，都不用真机反复试。</p>
+      <p>机器人本体还是跑在 QQ 上，这个页面只是多开了一个窗口看它。</p>
+
+      <h3>三个步骤就能用</h3>
+      <ol>
+        <li><b>填「我是谁」</b> —— 左侧最下面的输入框，填你的用户 openid。
+            随便填也行（比如 <code>test001</code>），只是用来区分不同的人。</li>
+        <li><b>（可选）填「在哪个群」</b> —— 想测群聊就填群 openid，留空就是单聊。</li>
+        <li><b>在下面打字，回车发送</b> —— 机器人会按当前概率决定回不回。</li>
+      </ol>
+      <div class="note">
+        不知道 openid 是什么？去日志里翻。有人给机器人发过消息后，日志里会出现
+        <code>用户 xxxxxxxx…</code> 这样一串 32 位的十六进制，那个就是。
+      </div>
+
+      <h3>单聊和群聊有什么区别</h3>
+      <table>
+        <tr><th>场景</th><th>要填的 ID</th><th>说明</th></tr>
+        <tr>
+          <td>单聊</td>
+          <td>只填「我是谁」</td>
+          <td>「在哪个群」留空即可。</td>
+        </tr>
+        <tr>
+          <td>群聊</td>
+          <td>「群 openid」+「我是谁」<br>两个都要填</td>
+          <td>群消息同时带群 ID 和成员 ID，缺一个就定位不到会话。
+              成员 openid 是<b>你在那个群里的</b> ID，跟单聊的可能不一样。</td>
+        </tr>
+      </table>
+      <div class="warn">
+        群聊只填群 openid 不填「我是谁」会发不出去 —— 页面会提示你先填身份。
+      </div>
+
+      <h3>左边那列是什么</h3>
+      <p>「会话」列表，每来一个新的人或群就多一条。点一下就切过去，
+         相当于换个身份继续聊。机器人重启后列表会清空（内存里的，不落盘）。</p>
+      <p>列表里显示的是<b>群名和昵称</b>（比如「群「读书分享会」 | 小明」），认不出的才显示 openid 短串。</p>
+
+      <h3>能用哪些指令</h3>
+      <p>跟 QQ 里完全一样，<code>/</code> 开头，回车就发。常用几个：</p>
+      <table>
+        <tr><th>指令</th><th>作用</th></tr>
+        <tr><td><code>/状态</code></td><td>看当前模型、概率、记忆条数</td></tr>
+        <tr><td><code>/概率 40</code></td><td>把命中概率改成 40%</td></tr>
+        <tr><td><code>/模型</code></td><td>列出可选的模型</td></tr>
+        <tr><td><code>/模型 3</code></td><td>切到第 3 个模型</td></tr>
+        <tr><td><code>/清空</code></td><td>清空机器人记住的对话</td></tr>
+        <tr><td><code>/禁言</code></td><td>看最近出现过的人（带序号）；刚进群还没说话的也在里面</td></tr>
+        <tr><td><code>/禁言 1 600</code></td><td>把 1 号禁言 600 秒</td></tr>
+        <tr><td><code>/禁言 @某人</code></td><td><b>直接禁言被 @ 的人</b>，不用管序号（推荐）</td></tr>
+        <tr><td><code>/禁言 &lt;openid&gt; 600</code></td><td>直接报 openid 禁言</td></tr>
+        <tr><td><code>/禁言列表</code></td><td>看当前谁在禁言期</td></tr>
+        <tr><td><code>/昵称</code></td><td>看都认出了哪些人（名字 + openid）</td></tr>
+        <tr><td><code>/昵称 &lt;openid&gt;</code></td><td>查某个 openid 叫什么</td></tr>
+        <tr><td><code>/群名</code></td><td>看都认出了哪些群（群名 + 群 openid）</td></tr>
+        <tr><td><code>/群名 &lt;群 openid&gt;</code></td><td>查某个群叫什么（没查过的当场查一次）</td></tr>
+        <tr><td><code>/重载</code></td><td>重新读取配置文件</td></tr>
+        <tr><td><code>/帮助</code></td><td>在聊天里显示完整列表</td></tr>
+      </table>
+      <div class="note">
+        <code>/模型</code> 和 <code>/概率</code> 只在本次运行有效，重启后会恢复配置文件里的值。
+        想永久改，去改 <code>config.json</code>。
+      </div>
+      <div class="note">
+        <b>openid 会自动换成昵称。</b>QQ 的群成员 openid / 单聊 user_openid 都是 32 位十六进制串，
+        日志里根本分不清谁是谁。机器人在收到消息时会顺手把 <code>author.username</code> 记下来，
+        之后日志、<code>/禁言</code> 列表、左边会话列表显示的都是「小明」这种人名，
+        认不出来的人退回 <code>成员 A1B2C3D4…</code> 这种短串。
+        <ul>
+          <li>昵称存在 <code>logs/nicks.json</code>，重启后还在（<code>nicks.persist</code> 可关）。</li>
+          <li>只在<b>收到过消息</b>或<b>进群那一刻</b>才能拿到名字，平台没有「查某人昵称」的接口。</li>
+          <li>单聊消息里的 <code>username</code> 有时是空串，这时就显示 openid。</li>
+        </ul>
+      </div>
+      <div class="note">
+        <b>群 openid 也会换成群名。</b>群会话 key 是 <code>group:&lt;32位&gt;:&lt;32位&gt;</code>，
+        两个串挨在一起看不出是哪个群。平台有个接口能给群名：
+        <code>GET /v2/groups/{group_openid}/info</code>，
+        机器人<b>第一次见到某个群时查一次</b>，之后用缓存。
+        日志里显示成 <code>群「读书分享会」 | 小明</code>，认不出的群退回 <code>群 4C7B6F34…</code>。
+        <ul>
+          <li>群名存在 <code>logs/groups.json</code>，重启后还在（<code>groups.persist</code> 可关）。</li>
+          <li>这个接口文档写着「仅白名单机器人可用」，但实测能直接调通；调不通就退回 openid，不影响回复。</li>
+          <li>查过一次没查到的群，这次运行里不会再反复打接口（<code>groups.fetch</code> 可整个关掉）。</li>
+        </ul>
+      </div>
+      <div class="note">
+        <b>没发过言的人也能禁言。</b>平台没有「查群成员名单」的接口
+        （<code>GET /v2/groups/{gid}/members</code> 会返回 <code>11253 应用无接口访问权限</code>），
+        所以 openid 只能从下面三个时机拿到：
+        <ul>
+          <li><b>他自己进群</b> —— 有人进群的那一刻就把 openid 记下来，列表里标成「刚进群，没发过言」。
+              但只对<b>配置生效之后</b>进群的人生效。</li>
+          <li><b>他自己说话</b> —— @ 机器人，或者群管理员打开「机器人可获取的群聊消息范围 → 获取群内全部消息」后
+              群里任何人说话都能认出来（<b>只记人，不回复</b>，否则会被 QQ 判为刷屏）。</li>
+          <li><b>群里有人 @ 他</b> —— 消息的 <code>mentions</code> 字段里带着他的 openid 和昵称。
+              这是最方便的一条：<code>/禁言 @某人</code> 直接禁，连列表都不用看。</li>
+        </ul>
+        已经在群里、又从来没被 @ 过的人，平台没给查询接口，拿不到。
+      </div>
+
+      <h3>为什么有时候不回</h3>
+      <ul>
+        <li><b>概率没中</b> —— 当前概率不是 100% 时，投骰子没中就故意不回。看右上角的「概率」。</li>
+        <li><b>冷却中</b> —— 同一个人 5 秒内只回一次，默认配置。</li>
+        <li><b>被限速</b> —— 每秒最多发 2 条。</li>
+        <li><b>被禁言</b> —— 用 <code>/禁言列表</code> 看谁还在禁言期。</li>
+      </ul>
+      <p>这几种情况页面会显示「没有回复（可能被限速 / 冷却 / 静音挡掉了）」。
+         想让它每次都回，发 <code>/概率 100</code>。</p>
+
+      <h3>报错了怎么看</h3>
+      <p>发消息失败时，顶部会弹一条红色横幅，里面是翻译过的人话，比如：</p>
+      <pre class="codeblock">发送失败：主动消息没有权限：多半是群里那个「机器人主动在群内发言」开关被关了。
+  错误码 40034105，平台原话「主动消息失败, 无权限」
+  按顺序排查：
+    1. 群管理员在手机 QQ 里打开 群设置 →「机器人主动在群内发言」
+    2. 确认机器人还在群里，且账号侧有主动消息能力
+    3. 确认对方没在客户端关掉「允许主动发送」
+  频控：群聊 Bot 维度 60/qpm（未认证 30/qpm），单群 20/qpm、每天 1000 条
+  trace_id：83dd7065…（找官方排查时报这个）</pre>
+      <p>横幅右边有 <b>×</b>，点掉就不会再弹同一条。发成功后横幅自动收起。</p>
+      <p><b>主动消息能发吗？能。</b>官方文档写的是「主动消息：无任何条件」，
+         但群聊里有个开关 —— 群管理员可以在群设置里关掉「机器人主动在群内发言」，
+         关掉之后主动消息就会报 40034105。另外用户也能在客户端关「允许主动发送」。</p>
+      <p><b>所以这个控制台优先走被动回复。</b>只要那个会话在窗口内说过话
+         （群聊 5 分钟、单聊 60 分钟，每条消息最多回 5 次），就带上那条消息的
+         <code>msg_id</code> 发出去 —— 不占主动消息额度，也不受那个群开关影响。
+         超出窗口才退回主动消息，发完会告诉你这次用的是哪种。</p>
+      <table>
+        <tr><th>错误码</th><th>意思</th><th>怎么办</th></tr>
+        <tr>
+          <td><code>40034105</code></td>
+          <td>主动消息没权限</td>
+          <td>多半是群里「机器人主动在群内发言」开关被关了。
+              让群管理员在手机 QQ 的群设置里打开即可。窗口内走被动回复不受影响。</td>
+        </tr>
+        <tr>
+          <td><code>40034100</code></td>
+          <td>主动消息超频</td>
+          <td>发得太频繁。群聊 Bot 维度 60/qpm（未认证 30/qpm），单群 20/qpm。
+              降低频率或等配额恢复。</td>
+        </tr>
+        <tr>
+          <td><code>40034128</code></td>
+          <td>被动回复超时或超次数</td>
+          <td>群聊窗口只有 5 分钟、单聊 60 分钟，每条最多回 5 次。
+              超了会退回主动消息，那就要受群开关和频控限制。</td>
+        </tr>
+        <tr>
+          <td><code>40054002</code></td>
+          <td>机器人被禁言</td>
+          <td>群管理把机器人禁言了，等解禁或让管理员放出来。</td>
+        </tr>
+        <tr>
+          <td><code>40054003</code></td>
+          <td>机器人不是群成员</td>
+          <td>机器人被移出群了，重新拉进去。</td>
+        </tr>
+        <tr>
+          <td><code>40054010</code></td>
+          <td>不允许发 URL</td>
+          <td>要去 q.qq.com 后台 → 开发设置 → 消息URL配置 登记域名，
+              否则带链接的消息一律发不出去。</td>
+        </tr>
+        <tr>
+          <td><code>40054005</code></td>
+          <td>消息被去重</td>
+          <td>同一条消息重复发了。机器人会自动换 <code>msg_seq=2</code> 重试一次，不用管。</td>
+        </tr>
+        <tr>
+          <td><code>40034005</code></td>
+          <td>msg_id 过期</td>
+          <td>收到消息后 5 分钟内必须回。这也是模型 timeout 压在 300 秒内的原因。</td>
+        </tr>
+        <tr>
+          <td><code>11298</code></td>
+          <td>群不存在 / 机器人不在群里</td>
+          <td>检查群 openid 有没有填错，或者把机器人拉进群。</td>
+        </tr>
+        <tr>
+          <td><code>11244</code></td>
+          <td>没权限</td>
+          <td>openid 是「每个机器人一份」的，换个机器人就对不上了。</td>
+        </tr>
+        <tr>
+          <td><code>40093002</code></td>
+          <td>被限流</td>
+          <td>发太快了，把 <code>rate_limit</code> 调小，或者等一会。</td>
+        </tr>
+      </table>
+      <div class="note">
+        原始报错（一长串 JSON）还是完整写在日志里，横幅只是多给了一层解释。
+        报错时按 <code>trace_id</code> 去 QQ 开放平台提工单最有效。
+      </div>
+
+      <h3>日志</h3>
+      <p>点底部「▸ 日志」展开，会实时滚动。上面那排搜索框可以按关键词、
+         级别、时间范围筛，多个关键词用空格隔开（全部匹配）。</p>
+
+      <h3>「以机器人身份主动发送」是干什么的</h3>
+      <p>勾上之后，你打的字会<b>真的通过 QQ 发出去</b>，不是模拟。
+         用来在群里主动播报，或者测试真实发送链路。
+         <b>注意会真的打扰到群里的人</b>，别乱勾。</p>
+      <p>发送方式自动选：那个会话在窗口内说过话（群聊 5 分钟、单聊 60 分钟，
+         每条最多回 5 次），就带 <code>msg_id</code> 当<b>被动回复</b>发 —— 不占额度，
+         也不受群开关影响。超出窗口才退回<b>主动消息</b>，这时要满足两个条件：
+         群管理员打开了群设置里的「机器人主动在群内发言」，且没超频控。
+         发完会提示这次用的是哪种方式。</p>
+
+    </div>
+  </div>
+</div>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get('token') || '';
+let state = {};
+let logsOpen = false;
+let logSeq = 0;
+let meDirty = false;      // 用户正在编辑「我的 openid」
+let groupDirty = false;   // 用户正在编辑「群 openid」
+
+function api(path, body) {
+  const opt = body === undefined
+    ? { headers: { 'X-Token': TOKEN } }
+    : {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN },
+        body: JSON.stringify(body)
+      };
+  return fetch(path, opt).then(r => r.json());
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+/* ---------------- 消息渲染 ---------------- */
+function addMsg(role, text, meta) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + (role === 'me' ? 'me' : 'bot');
+
+  const av = document.createElement('div');
+  av.className = 'avatar';
+  av.textContent = role === 'me' ? '我' : '机';
+
+  const col = document.createElement('div');
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;
+  col.appendChild(bubble);
+
+  if (meta) {
+    const st = document.createElement('div');
+    st.className = 'stamp';
+    st.textContent = meta;
+    col.appendChild(st);
+  }
+
+  wrap.appendChild(av);
+  wrap.appendChild(col);
+  document.getElementById('messages').appendChild(wrap);
+  scrollBottom();
+}
+
+function addSystem(text, isErr) {
+  const el = document.createElement('div');
+  el.className = 'system' + (isErr ? ' err' : '');
+
+  const raw = String(text ?? '');
+  const lines = raw.split('\n');
+
+  // 单行就是普通提示；多行（比如 QQ 的报错说明）要块状显示，第一行当标题
+  if (lines.length > 1) {
+    el.classList.add('block');
+    const head = document.createElement('span');
+    head.className = 'sys-head';
+    head.textContent = lines[0];
+    el.appendChild(head);
+    el.appendChild(document.createTextNode(lines.slice(1).join('\n')));
+  } else {
+    el.textContent = raw;
+  }
+
+  document.getElementById('messages').appendChild(el);
+  scrollBottom();
+}
+
+function scrollBottom() {
+  const box = document.getElementById('messages');
+  box.scrollTop = box.scrollHeight;
+}
+
+/* ---------------- 顶部错误横幅 ---------------- */
+let errDismissed = '';       // 用户点过 × 的那条，别再弹
+let errShown = '';           // 当前显示的原文
+
+function showErr(detail, when) {
+  const raw = String(detail || '').trim();
+  if (!raw || raw === errDismissed) return;
+  errShown = raw;
+
+  const lines = raw.split('\n');
+  const box = document.getElementById('errbar-text');
+  box.innerHTML = '';
+
+  const head = document.createElement('span');
+  head.className = 'eb-head';
+  head.textContent = lines[0] + (when ? '（' + when + '）' : '');
+  box.appendChild(head);
+  if (lines.length > 1) {
+    box.appendChild(document.createTextNode(lines.slice(1).join('\n')));
+  }
+
+  document.getElementById('errbar').classList.add('show');
+}
+
+function hideErr() {
+  errDismissed = errShown;
+  document.getElementById('errbar').classList.remove('show');
+}
+
+/* 发成功了：只收起横幅，不记住「已忽略」，下次同样的错还要能弹 */
+function clearErr() {
+  document.getElementById('errbar').classList.remove('show');
+  errShown = '';
+}
+
+/* ---------------- 发消息 ---------------- */
+async function send() {
+  const box = document.getElementById('input');
+  const text = box.value.trim();
+  if (!text) return;
+
+  const asBot = document.getElementById('as-bot').checked;
+
+  addMsg('me', text, asBot ? '以机器人身份发送' : '');
+  box.value = '';
+  box.style.height = 'auto';
+
+  const btn = document.getElementById('send-btn');
+  btn.disabled = true;
+
+  try {
+    if (asBot) {
+      // 主动发送：真的发到 QQ
+      const res = await api('/api/push', { text });
+      if (res.ok) {
+        clearErr();
+        addSystem('已以机器人身份发到 ' + (res.key || '当前会话')
+                  + '\n方式：' + (res.modeText || '被动回复'));
+      } else {
+        addSystem('没有发出去：\n' + (res.error || '未知错误'), true);
+        showErr(res.error || '未知错误', '');
+      }
+      return;
+    }
+
+    const res = await api('/api/say', { text });
+    if (res.error) {
+      addSystem('出错：\n' + res.error, true);
+      showErr(res.error, '');
+    } else if (res.replies && res.replies.length) {
+      clearErr();
+      res.replies.forEach(r => addMsg('bot', r, res.elapsed + ' 秒'));
+    } else if (res.blocked) {
+      addSystem('没有回复（可能被限速 / 冷却 / 静音挡掉了）');
+    }
+    if (res.state) applyState(res.state);
+  } catch (e) {
+    addSystem('请求失败：' + e, true);
+  } finally {
+    btn.disabled = false;
+    box.focus();
+  }
+}
+
+/* ---------------- 状态 ---------------- */
+function applyState(s) {
+  state = s || {};
+
+  document.getElementById('chip-model').innerHTML =
+    '模型 <b>' + esc(s.model || '未就绪') + '</b>';
+  document.getElementById('chip-prob').innerHTML =
+    '概率 <b>' + (s.probability ?? 0) + '%</b>';
+  const nk = s.nicks || { known: 0 };
+  document.getElementById('chip-nicks').innerHTML =
+    '认得 <b>' + (nk.known || 0) + ' 人</b>';
+  const gp = s.groups || { known: 0 };
+  document.getElementById('chip-groups').innerHTML =
+    '认得 <b>' + (gp.known || 0) + ' 群</b>';
+
+  const up = s.uptime || 0;
+  const h = Math.floor(up / 3600), m = Math.floor((up % 3600) / 60);
+  document.getElementById('chip-uptime').innerHTML =
+    '运行 <b>' + h + 'h ' + m + 'm</b>';
+
+  document.getElementById('dot').className = 'dot' + (s.ready ? ' on' : '');
+
+  document.getElementById('peer-name').textContent = s.me || '—';
+  document.getElementById('peer-scene').textContent = s.scene || 'QQ单聊';
+  document.getElementById('peer-hint').textContent =
+    s.scene === 'QQ群' && s.group ? ('群 ' + s.group) : '';
+
+  // 只有「用户没在编辑」时才回填，否则 5 秒一次的轮询会把刚清空的内容又写回去
+  const meBox = document.getElementById('me-input');
+  if (document.activeElement !== meBox && !meDirty) {
+    meBox.value = s.me || '';
+  }
+  const grpBox = document.getElementById('group-input');
+  if (document.activeElement !== grpBox && !groupDirty) {
+    grpBox.value = s.group || '';
+  }
+
+  renderContacts(s.contacts || []);
+
+  // 最近一次发送失败：顶部横幅常驻，直到点 ×
+  if (s.last_error && s.last_error.detail) {
+    showErr(s.last_error.detail, s.last_error.time);
+  }
+}
+
+function renderContacts(list) {
+  const box = document.getElementById('contacts');
+  box.innerHTML = '';
+  if (!list.length) {
+    box.innerHTML = '<div style="color:#6b7383;font-size:12px;padding:8px 4px">' +
+      '还没有会话。有人给机器人发消息后，这里会出现。</div>';
+    return;
+  }
+  list.forEach(c => {
+    const el = document.createElement('div');
+    el.className = 'contact' + (c.key && state.key === c.key ? ' active' : '');
+    const isGroup = c.scene === 'QQ群';
+    el.innerHTML =
+      '<div class="who">' + esc(c.who || c.key) + '</div>' +
+      '<div class="meta">' +
+        '<span class="badge' + (isGroup ? ' group' : '') + '">' +
+          esc(isGroup ? '群' : '单聊') + '</span>' +
+        '<span>' + esc(c.time || '') + '</span>' +
+      '</div>';
+    el.onclick = () => pick(c.key);
+    box.appendChild(el);
+  });
+}
+
+async function pick(key) {
+  const s = await api('/api/identity', { key });
+  applyState(s);
+  addSystem('已切换到：' + (s.me || key));
+}
+
+async function applyMe() {
+  const me = document.getElementById('me-input').value.trim();
+  if (!me) {
+    addSystem('先填一个 openid 再点切换', true);
+    return;
+  }
+  meDirty = false;
+  const s = await api('/api/identity', { me, scene: state.scene, group: state.group });
+  applyState(s);
+  addSystem('已切换身份：' + me);
+}
+
+async function applyGroup() {
+  const g = document.getElementById('group-input').value.trim();
+  // 用输入框里当前的值，而不是上次的 state —— 否则改了 me 但没点切换会用到旧值
+  const me = document.getElementById('me-input').value.trim() || state.me;
+
+  if (g && !me) {
+    addSystem('进群前先填「我是谁」的 openid —— 群消息需要「群 + 成员」两个 ID 才能定位', true);
+    return;
+  }
+
+  groupDirty = false;
+  meDirty = false;
+  const body = g
+    ? { scene: 'QQ群', group: g, me: me }
+    : { scene: 'QQ单聊', me: me };
+  const s = await api('/api/identity', body);
+  if (s.error) {
+    addSystem(s.error, true);
+    return;
+  }
+  applyState(s);
+  if (g) {
+    addSystem('已进入群：' + g + '（身份：' + (s.me || me) + '）');
+  } else {
+    addSystem('已切回单聊（身份：' + (s.me || me) + '）');
+  }
+}
+
+async function clearIdentity() {
+  // 清空输入框并回到默认身份（白名单第一个人 / 单聊）
+  meDirty = true;
+  groupDirty = true;
+  document.getElementById('me-input').value = '';
+  document.getElementById('group-input').value = '';
+
+  const s = await api('/api/identity', { reset: true });
+  meDirty = false;
+  groupDirty = false;
+  applyState(s);
+  addSystem('已清空身份，回到默认：' + (s.me || '—') + '（' + (s.scene || 'QQ单聊') + '）');
+}
+
+/* ---------------- 日志 ---------------- */
+let searchMode = false;
+
+function toggleLogs() {
+  logsOpen = !logsOpen;
+  document.getElementById('logs').className =
+    (logsOpen ? 'open' : '') + (searchMode ? ' searchmode' : '');
+  document.getElementById('searchbar').className =
+    logsOpen ? 'searchbar open' : 'searchbar';
+  document.getElementById('searchinfo').className =
+    (logsOpen && searchMode) ? 'searchinfo open' : 'searchinfo';
+  document.getElementById('log-toggle').textContent =
+    (logsOpen ? '▾ ' : '▸ ') + '日志';
+  if (logsOpen && !searchMode) pollLogs();
+  if (logsOpen && searchMode) {
+    document.getElementById('q').focus();
+  }
+}
+
+async function pollLogs() {
+  if (searchMode) return;              // 搜索时不要被实时日志冲掉
+  try {
+    const res = await api('/api/logs?since=' + logSeq);
+    if (res.lines && res.lines.length) {
+      const box = document.getElementById('logs');
+      const atBottom =
+        box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+
+      res.lines.forEach(l => {
+        const el = document.createElement('div');
+        el.className = 'ln ' + l.level;
+        el.innerHTML = '<span class="t">' + esc(l.t) + '</span> ' + esc(l.msg);
+        box.appendChild(el);
+      });
+
+      while (box.childNodes.length > 500) box.removeChild(box.firstChild);
+      if (atBottom) box.scrollTop = box.scrollHeight;
+
+      const last = res.lines[res.lines.length - 1];
+      document.getElementById('log-last').textContent =
+        last.t + '  ' + last.msg.slice(0, 70);
+    }
+    if (res.next !== undefined) logSeq = res.next;
+  } catch (e) { /* 忽略 */ }
+}
+
+/* ---------------- 日志搜索 ---------------- */
+function hl(text, words) {
+  let out = esc(text);
+  if (!words.length) return out;
+  // 按长度倒序，避免短词先替换把长词切碎
+  words.slice().sort((a, b) => b.length - a.length).forEach(w => {
+    const re = new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
+    out = out.replace(re, '<mark>$1</mark>');
+  });
+  return out;
+}
+
+async function doSearch() {
+  const q = document.getElementById('q').value.trim();
+  const level = document.getElementById('q-level').value;
+  const days = document.getElementById('q-days').value;
+  const source = document.getElementById('q-source').value;
+
+  const box = document.getElementById('logs');
+  const info = document.getElementById('searchinfo');
+
+  if (!logsOpen) {
+    logsOpen = true;
+    document.getElementById('logs').className = 'open';
+    document.getElementById('searchbar').className = 'searchbar open';
+    document.getElementById('log-toggle').textContent = '▾ 日志';
+  }
+
+  searchMode = true;
+  box.className = 'open searchmode';
+  info.className = 'searchinfo open';
+  box.innerHTML = '';
+  info.textContent = '搜索中…';
+
+  try {
+    const url = '/api/search?q=' + encodeURIComponent(q)
+      + '&level=' + encodeURIComponent(level)
+      + '&days=' + days
+      + '&source=' + source
+      + '&limit=300';
+    const res = await api(url);
+
+    if (res.error) {
+      info.textContent = res.error;
+      return;
+    }
+
+    const words = q.split(/\s+/).filter(Boolean);
+    const lines = res.lines || [];
+
+    if (!lines.length) {
+      info.textContent = '没有匹配的记录'
+        + (q ? '（关键词：' + q + '）' : '')
+        + (level ? '（级别：' + level + '）' : '');
+      return;
+    }
+
+    lines.forEach(l => {
+      const el = document.createElement('div');
+      el.className = 'ln ' + l.level;
+      const src = l.src && l.src !== 'buffer'
+        ? '<span class="src">' + esc(l.src) + '</span>' : '';
+      el.innerHTML = '<span class="t">' + esc(l.time) + '</span> '
+        + hl(l.msg, words) + src;
+      box.appendChild(el);
+    });
+
+    info.textContent = '找到 ' + res.total + ' 条'
+      + (res.total > res.shown ? '，显示最近 ' + res.shown + ' 条' : '')
+      + '　（来源：' + (source === 'both' ? '内存 + 文件'
+        : source === 'file' ? '日志文件' : '内存缓冲') + '）';
+    box.scrollTop = box.scrollHeight;
+  } catch (e) {
+    info.textContent = '搜索失败：' + e;
+  }
+}
+
+function clearSearch() {
+  searchMode = false;
+  document.getElementById('q').value = '';
+  document.getElementById('logs').innerHTML = '';
+  document.getElementById('logs').className = logsOpen ? 'open' : '';
+  document.getElementById('searchinfo').className = 'searchinfo';
+  document.getElementById('searchinfo').textContent = '';
+  logSeq = 0;
+  pollLogs();
+}
+
+/* ---------------- 使用说明 ---------------- */
+function openHelp() {
+  document.getElementById('help-mask').className = 'modal-mask open';
+  document.querySelector('.modal-body').scrollTop = 0;
+}
+
+function closeHelp() {
+  document.getElementById('help-mask').className = 'modal-mask';
+}
+
+// Esc 关闭
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeHelp();
+});
+
+/* ---------------- 事件 ---------------- */
+const input = document.getElementById('input');
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    send();
+  }
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    send();
+  }
+});
+input.addEventListener('input', () => {
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 150) + 'px';
+});
+
+// 用户一动手编辑，就不要再让轮询回填覆盖他
+const meBox = document.getElementById('me-input');
+const groupBox = document.getElementById('group-input');
+meBox.addEventListener('input', () => { meDirty = true; });
+groupBox.addEventListener('input', () => { groupDirty = true; });
+// 失焦后如果内容为空，交还给状态管理（下次轮询会填回当前身份）
+meBox.addEventListener('blur', () => {
+  if (!meBox.value.trim()) meDirty = false;
+});
+groupBox.addEventListener('blur', () => {
+  if (!groupBox.value.trim()) groupDirty = false;
+});
+
+/* ---------------- 启动 ---------------- */
+(async function init() {
+  try {
+    const s = await api('/api/state');
+    if (s.error) {
+      addSystem(s.error, true);
+      return;
+    }
+    applyState(s);
+    addSystem('已连接。直接打字就是发消息，/开头的指令跟 QQ 里一样。');
+    addSystem('第一次用？点右上角的 ? 看说明。');
+    addSystem('提示：日志抽屉在底部，点一下展开。');
+  } catch (e) {
+    addSystem('连不上服务：' + e, true);
+  }
+  input.focus();
+
+  // 定期刷新状态 + 日志
+  setInterval(async () => {
+    try {
+      const s = await api('/api/state');
+      if (!s.error) applyState(s);
+    } catch (e) {}
+  }, 5000);
+
+  setInterval(() => { if (logsOpen) pollLogs(); }, 2500);
+})();
+</script>
+</body>
+</html>
