@@ -298,8 +298,18 @@ class LocalModel:
     # ------------------------------------------------------------------ #
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
+            # 本地模型默认直连；aiohttp 的 trust_env=False 本来就是我们要的行为。
+            # 只有非本机地址（用户自己填的远程接口）才可能走代理。
             self._session = aiohttp.ClientSession()
         return self._session
+
+    def _proxy_for(self, url: str):
+        """本机模型地址永远不走代理；远程地址按环境变量决定。"""
+        try:
+            from proxy_env import proxy_for
+            return proxy_for(url)
+        except Exception:
+            return None
 
     def _headers(self) -> dict:
         headers = {"Content-Type": "application/json"}
@@ -311,8 +321,11 @@ class LocalModel:
         """GET {base}/models，拿服务上可用的模型 id 列表。"""
         session = await self._get_session()
         timeout = aiohttp.ClientTimeout(total=PROBE_TIMEOUT)
+        _url = base_url.rstrip("/") + "/models"
+        _p = self._proxy_for(_url)
         async with session.get(
-            base_url.rstrip("/") + "/models", headers=self._headers(), timeout=timeout
+            _url, headers=self._headers(), timeout=timeout,
+            **({"proxy": _p} if _p else {}),
         ) as resp:
             if resp.status != 200:
                 return []
@@ -330,8 +343,11 @@ class LocalModel:
         session = await self._get_session()
         timeout = aiohttp.ClientTimeout(total=PROBE_TIMEOUT)
         try:
+            _url = base_url.rstrip("/") + "/models"
+            _p = self._proxy_for(_url)
             async with session.get(
-                base_url.rstrip("/") + "/models", headers=self._headers(), timeout=timeout
+                _url, headers=self._headers(), timeout=timeout,
+                **({"proxy": _p} if _p else {}),
             ) as resp:
                 return resp.status == 200
         except Exception:
@@ -669,11 +685,14 @@ class LocalModel:
         try:
             session = await self._get_session()
             timeout = aiohttp.ClientTimeout(total=self.timeout)
+            _url = self.base_url + "/chat/completions"
+            _p = self._proxy_for(_url)
             async with session.post(
-                self.base_url + "/chat/completions",
+                _url,
                 headers=self._headers(),
                 json=payload,
                 timeout=timeout,
+                **({"proxy": _p} if _p else {}),
             ) as resp:
                 body = await resp.text()
                 if resp.status != 200:
