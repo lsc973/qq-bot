@@ -2320,6 +2320,25 @@ export QQ_BOT_SECRET=你的AppSecret
 ```
 
 
+### 进程互锁（三个进程互相守护）
+
+启动后默认进入「互锁」模式，三个进程形成闭环：
+
+```
+guard_a.py  ──守护──▶  bot.py
+guard_b.py  ──守护──▶  guard_a.py
+bot.py      ──守护──▶  guard_b.py
+```
+
+- 任何一环退出，上游会在 2 秒内把它重新拉起来。
+- 每个进程每 5 秒写一次心跳；心跳超过 20 秒没更新（卡死、被冻结）也会被杀掉重启。
+- 由 `watchdog.py --start` 拉起 `guard_a`；`./start.sh` / `start.bat` 默认就是互锁模式。
+- 关掉互锁走单进程：`./start.sh --no-guard`（`start.bat --no-guard`）。
+- 看状态：`python watchdog.py --list`
+- 全部停止：`python watchdog.py --stop`
+- 日志：`logs/guard_a.out.log`、`logs/guard_b.out.log`、`logs/bot.out.log`
+- systemd 部署时，`ExecStart` 指向 `watchdog.py --start`，systemd 只管入口进程。
+
 ### 让它常驻（别开着窗口跑）
 
 #### Windows：任务计划程序
