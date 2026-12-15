@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     把 qqbot 打包成 zip，方便拷到其他设备上部署（Windows）。
 
@@ -79,6 +79,10 @@ $files = @(
     "requirements.txt",
     "fetch_deps.py",
     "local_llm.py",
+    "proxy_env.py",
+    "watchdog.py",
+    "guard_a.py",
+    "guard_b.py",
     "rate_limit.py",
     "commands.py",
     "memory.py",
