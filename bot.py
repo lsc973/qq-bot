@@ -21,7 +21,10 @@ import json
 import logging
 import os
 import re
+import signal
+import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from collections import OrderedDict
@@ -1975,6 +1978,252 @@ def prevent_sleep(enable: bool = True):
 
 
 # --------------------------------------------------------------------------- #
+# 进程互锁（bot 守护 guard_b）
+# --------------------------------------------------------------------------- #
+# 三个进程互相守护：
+#   guard_a.py --守护--> bot.py
+#   guard_b.py --守护--> guard_a.py
+#   bot.py     --守护--> guard_b.py
+# 下面这段和 watchdog.py / guard_*.py 用的是同一套心跳与 pid 文件
+# （logs/watchdog/<role>.pid 和 .hb），这样三个进程才能互相看懂。
+_WD_POLL = 2.0
+_WD_HEARTBEAT = 5.0
+_WD_STALE = 20.0
+_WD_GRACE = 8.0
+_WD_STOP = threading.Event()
+
+
+def _wd_dir():
+    d = BASE_DIR / "logs" / "watchdog"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _wd_pid_file(role: str):
+    return _wd_dir() / ("%s.pid" % role)
+
+
+def _wd_hb_file(role: str):
+    return _wd_dir() / ("%s.hb" % role)
+
+
+def _wd_read_pid(role: str):
+    try:
+        return int(_wd_pid_file(role).read_text(encoding="utf-8").strip())
+    except Exception:
+        return None
+
+
+def _wd_read_hb(role: str):
+    try:
+        return float(_wd_hb_file(role).read_text(encoding="utf-8").strip())
+    except Exception:
+        return None
+
+
+def _wd_write_pid(role: str, pid: int) -> None:
+    try:
+        _wd_pid_file(role).write_text(str(int(pid)), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _wd_write_hb(role: str) -> None:
+    try:
+        _wd_hb_file(role).write_text(repr(time.time()), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _wd_pid_alive(pid) -> bool:
+    if not pid or pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            k32 = ctypes.windll.kernel32
+            h = k32.OpenProcess(0x1000, False, int(pid))
+            if not h:
+                return False
+            try:
+                code = ctypes.c_ulong()
+                if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                    return False
+                return code.value == 259  # STILL_ACTIVE
+            finally:
+                k32.CloseHandle(h)
+        except Exception:
+            return False
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _wd_kill(pid) -> None:
+    if not pid or pid <= 0:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(int(pid)), "/T", "/F"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15,
+            )
+        except Exception:
+            pass
+        return
+    try:
+        os.kill(int(pid), signal.SIGTERM)
+    except OSError:
+        return
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        if not _wd_pid_alive(pid):
+            return
+        time.sleep(0.2)
+    try:
+        os.kill(int(pid), signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def _wd_spawn(role: str):
+    """拉起一个守护者脚本（guard_a / guard_b）。"""
+    script = BASE_DIR / ("%s.py" % role)
+    if not script.is_file():
+        log.warning("互锁：找不到 %s", script.name)
+        return None
+    log_path = LOG_DIR / ("%s.out.log" % role)
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        with open(log_path, "ab") as fp:
+            kwargs = {"cwd": str(BASE_DIR), "stdout": fp,
+                      "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
+            if os.name == "nt":
+                kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            else:
+                kwargs["start_new_session"] = True
+            proc = subprocess.Popen([sys.executable, str(script)], **kwargs)
+        _wd_write_pid(role, proc.pid)
+        log.info("互锁：已拉起 %s（pid=%s）", role, proc.pid)
+        return proc
+    except Exception as exc:
+        log.warning("互锁：拉起 %s 失败：%r", role, exc)
+        return None
+
+
+def _wd_supervise() -> None:
+    """后台线程：守护 guard_b。每 POLL 秒检查一次，心跳过期就重启。"""
+    role = "guard_b"
+    last_check = 0.0
+    grace_until = 0.0
+    last_beat = time.time()
+    log.info("互锁：bot 开始守护 %s", role)
+    while not _WD_STOP.is_set():
+        now = time.time()
+        if now - last_check >= _WD_POLL:
+            last_check = now
+            # 进程刚从 SIGSTOP 恢复：冻结期间心跳不会更新，给一个预热窗口再判定
+            if now - last_beat > _WD_STALE:
+                grace_until = max(grace_until, now + _WD_GRACE)
+            last_beat = now
+            pid = _wd_read_pid(role)
+            alive = _wd_pid_alive(pid)
+            if not alive:
+                opid = _wd_owner_pid(role)
+                if _wd_pid_alive(opid):
+                    pid, alive = opid, True
+            hb = _wd_read_hb(role)
+            stale = (hb is None) or (now - hb > _WD_STALE)
+            if alive and not stale:
+                pass
+            elif alive and stale and now >= grace_until:
+                log.warning("互锁：%s 心跳过期（pid=%s），重启", role, pid)
+                _wd_kill(pid)
+                for p in (_wd_pid_file(role), _wd_hb_file(role),
+                          _wd_dir() / ("%s.owner" % role)):
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+                grace_until = time.time() + _WD_GRACE
+                _wd_spawn(role)
+            elif alive and stale and now < grace_until:
+                pass  # 刚拉起还在预热，给点时间
+            else:
+                if pid:
+                    log.info("互锁：%s 已退出（pid=%s），拉起", role, pid)
+                else:
+                    log.info("互锁：%s 不在运行，拉起", role)
+                for p in (_wd_pid_file(role), _wd_hb_file(role),
+                          _wd_dir() / ("%s.owner" % role)):
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+                grace_until = time.time() + _WD_GRACE
+                _wd_spawn(role)
+        _WD_STOP.wait(0.2)
+
+
+def _wd_owner_pid(role: str):
+    try:
+        return int((_wd_dir() / ("%s.owner" % role)).read_text(encoding="utf-8").strip())
+    except Exception:
+        return None
+
+
+def _wd_mark_owner(role: str) -> None:
+    try:
+        (_wd_dir() / ("%s.owner" % role)).write_text(str(int(os.getpid())), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _wd_start_interlock() -> None:
+    """bot 进入互锁模式：先写自己的心跳，再把守护自己的线程拉起来。"""
+    me = "bot"
+    # 防重复：已经有一个 bot 在互锁里跑，就不重复登记
+    if _wd_owner_pid(me) not in (None, os.getpid()) and _wd_pid_alive(_wd_owner_pid(me)):
+        log.info("互锁：已有 bot 在运行（pid=%s），本进程退出", _wd_owner_pid(me))
+        raise SystemExit(0)
+    _wd_mark_owner(me)
+    _wd_write_pid(me, os.getpid())
+    _wd_write_hb(me)
+    log.info("互锁：bot 已登记（pid=%s），开始守护 guard_b", os.getpid())
+
+    def _beat():
+        while not _WD_STOP.is_set():
+            _wd_write_hb(me)
+            _WD_STOP.wait(_WD_HEARTBEAT)
+
+    threading.Thread(target=_beat, name="wd-heartbeat", daemon=True).start()
+    threading.Thread(target=_wd_supervise, name="wd-supervise", daemon=True).start()
+
+
+def _wd_stop_all() -> None:
+    """退出时按安全顺序停掉整个互锁链（先停守卫，再停 bot）。"""
+    _WD_STOP.set()
+    try:
+        import watchdog as wd
+        wd.stop_all()
+    except Exception as exc:
+        log.debug("互锁停止失败：%r", exc)
+    for p in (_wd_pid_file("bot"), _wd_hb_file("bot"),
+              _wd_dir() / "bot.owner"):
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+# --------------------------------------------------------------------------- #
 # 入口
 # --------------------------------------------------------------------------- #
 def main() -> int:
@@ -1992,6 +2241,11 @@ def main() -> int:
 
     if "--check" in sys.argv:
         return 0 if check_credentials(cfg["appid"], cfg["secret"]) else 1
+
+    # 进程互锁：由 watchdog 拉起时带 --interlock，此时 bot 要反过来守护 guard_b
+    _interlock = "--interlock" in sys.argv
+    if _interlock:
+        _wd_start_interlock()
 
     # 控制台模式下，窗口里只留 WARNING 以上，避免机器人自己的 INFO 日志
     # 跟对话混在一起刷屏；完整日志仍然写进 logs/bot.log。
@@ -2070,6 +2324,8 @@ def main() -> int:
     finally:
         if cfg.get("prevent_sleep"):
             prevent_sleep(False)      # 退出时把休眠策略还回去
+        if _interlock:
+            _wd_stop_all()            # 互锁模式退出时，把三个进程都停掉
     return 0
 
 
