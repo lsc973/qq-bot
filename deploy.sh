@@ -410,7 +410,7 @@ else
         TMP_SVC=$(mktemp)
         sed -e "s|/opt/qqbot|$HERE|g" \
             -e "s|^User=.*|User=$RUN_USER|" \
-            -e "s|^ExecStart=.*|ExecStart=$PY $HERE/bot.py|" \
+            -e "s|^ExecStart=.*|ExecStart=$PY $HERE/watchdog.py --start|" \
             "$SERVICE_SRC" > "$TMP_SVC"
 
         $need_sudo cp "$TMP_SVC" "$SERVICE_DST" || die "写 $SERVICE_DST 失败（sudo 权限不够？）"
