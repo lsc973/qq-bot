@@ -29,11 +29,17 @@ EnvironmentFile=-/opt/qqbot/.env
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONUTF8=1
 
-ExecStart=/usr/bin/python3 /opt/qqbot/bot.py
+# 进程互锁：由 watchdog 启动 guard_a，链路为
+#   guard_a -> bot -> guard_b -> guard_a
+# systemd 只管 guard_a 这个入口；三个进程互相拉起、互相看心跳。
+ExecStart=/usr/bin/python3 /opt/qqbot/watchdog.py --start
 
-# 崩溃自动重启
+# 入口进程 guard_a 退出时，systemd 也拉它起来（兜底）
 Restart=always
 RestartSec=5
+# 停服务时把整个进程组一起停掉，避免留下孤儿
+KillMode=control-group
+TimeoutStopSec=20
 
 StandardOutput=journal
 StandardError=journal
