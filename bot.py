@@ -25,6 +25,7 @@ import sys
 import time
 import urllib.request
 from collections import OrderedDict
+
 from datetime import datetime, timedelta
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
@@ -59,6 +60,7 @@ from groups import GroupBook
 from handover import Handover
 from local_llm import LocalModel
 from memory import ConversationMemory
+from proxy_env import describe_proxy, proxy_for
 from mute import MuteManager, describe, parse_target, scope_of, short_who
 from nicks import NickBook
 from qq_errors import CaptureBotpy, from_exception, one_line
@@ -609,6 +611,12 @@ class WaitBot(botpy.Client):
         self._console = None               # 终端控制台
         self._web = None                   # Web 控制台
         self._apply(cfg or load_config(), first=True)
+        # 显式注入代理：aiohttp 默认 trust_env=False，会忽略 HTTP(S)_PROXY。
+        # 只影响 QQ 平台请求（token / API / WebSocket），本地模型地址不走代理。
+        try:
+            self.http.proxy = proxy_for("https://bots.qq.com/app/getAppAccessToken")
+        except Exception:
+            pass
 
     def _is_duplicate(self, message) -> bool:
         """同一条消息只处理一次，返回 True 表示是重复投递。"""
@@ -682,6 +690,10 @@ class WaitBot(botpy.Client):
         except Exception as exc:
             log.debug("保存群名簿失败：%r", exc)
         await self.model.close()
+        try:
+            self.http.proxy = None
+        except Exception:
+            pass
         await super().close()
 
     # --- 生命周期 ---------------------------------------------------------- #
@@ -714,6 +726,8 @@ class WaitBot(botpy.Client):
             self._patch_botpy_nickname()
             log.info("昵称显示：已开启（%s）", self.nicks.stats_text())
 
+        # 网络代理状态（脱敏），方便排查“为什么连不上 QQ 服务器”
+        log.info("网络代理：%s", describe_proxy())
         if self.groups.active():
             log.info("群名显示：已开启（%s）", self.groups.stats_text())
 
@@ -1916,6 +1930,9 @@ def check_credentials(appid: str, secret: str) -> bool:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
         _safe_print("✗ 请求失败：%r" % (exc,))
+        if "Network is unreachable" in str(exc) or "timed out" in str(exc).lower():
+            _safe_print("提示：检测到 HTTP 代理时请设置 HTTPS_PROXY，例如")
+            _safe_print("    export HTTPS_PROXY=http://127.0.0.1:3128")
         return False
 
     if data.get("access_token"):
@@ -1987,6 +2004,12 @@ def main() -> int:
 
     setup_logging(cfg["log_level"], cfg["color"], console_level=console_level)
     log.info("正在启动机器人 appid=%s（沙箱=%s）", cfg["appid"], cfg["sandbox"])
+    log.info("网络代理：%s", describe_proxy())
+    _p = proxy_for("https://bots.qq.com/app/getAppAccessToken")
+    if _p:
+        log.info("检测到 HTTP 代理 %s，QQ 平台请求与 WebSocket 将走该代理；本地模型地址直连", describe_proxy())
+    else:
+        log.info("未检测到代理环境变量，QQ 平台请求将直连")
 
     # 防休眠：机器人要一直在线，系统睡了就收不到消息了
     if cfg.get("prevent_sleep"):
@@ -2023,6 +2046,21 @@ def main() -> int:
         client.run(appid=cfg["appid"], secret=cfg["secret"])
     except KeyboardInterrupt:
         log.info("收到 Ctrl+C，机器人已退出")
+    except Exception as exc:
+        # 网络不可达/代理连不上时，给出人话提示而不是一整页 traceback
+        msg = str(exc)
+        if "Network is unreachable" in msg or "Cannot connect to host" in msg:
+            log.error(
+                "无法连接 QQ 服务器（%s）。请检查：\n"
+                "  1) 本机是否能直连 bots.qq.com:443；\n"
+                "  2) 如果这台机器要走代理，请设置：\n"
+                "       export HTTPS_PROXY=http://127.0.0.1:3128\n"
+                "     （把地址换成你的代理）然后重新运行 ./start.sh\n"
+                "  3) 也可以先跑 ./start.sh --check 验证凭据和网络。",
+                msg,
+            )
+            return 2
+        raise
     except RuntimeError as exc:
         # 控制台里 /quit 会主动停掉事件循环，run_until_complete 就会抛这个
         if "Event loop stopped" in str(exc):
