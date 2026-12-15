@@ -254,4 +254,24 @@ echo "  检查本地模型服务 ..."
 "$PY" ensure_ollama.py || true
 echo
 
+# ------------------------------------------------------------------
+# 进程互锁模式（默认开启）：
+#     guard_a.py --守护--> bot.py
+#     guard_b.py --守护--> guard_a.py
+#     bot.py     --守护--> guard_b.py
+# 任何一环退出，上游会把它拉回来。--no-guard 关掉，走普通单进程。
+# --check 只是校验凭据，不启动互锁。
+# ------------------------------------------------------------------
+want_guard=1
+for arg in "$@"; do
+    case "$arg" in
+        --no-guard|--check) want_guard=0 ;;
+    esac
+done
+
+if [ "$want_guard" = "1" ]; then
+    echo "  启动进程互锁：guard_a -> bot -> guard_b -> guard_a"
+    exec "$PY" watchdog.py --start
+fi
+
 exec "$PY" bot.py "$@"
