@@ -2377,6 +2377,7 @@ docker run -d --name qqbot --restart unless-stopped --env-file .env qqbot
 | 日志里没有自己的消息 | 正常，没人说话时不会有记录 |
 | 回复失败、报 40034xxx | 被动回复有 5 分钟有效期，超时就发不出去；本程序是立刻回复，一般不会遇到 |
 | 指令没反应 / 回「没有权限」 | `commands.admin_openids` 里没有你的 openid；从日志里抄自己的加进去 |
+| 启动报 `Cannot connect to host bots.qq.com:443 ... Network is unreachable`，但 `curl` 能通 | 这台机器要走代理（如本机 squid `127.0.0.1:3128`），而 aiohttp 默认 `trust_env=False` 不会读 `HTTPS_PROXY`。现在代码会把代理显式传给 QQ 的 token 接口、API 和 WebSocket。确认 `env | grep -i proxy` 有值即可；没有就设置 `export HTTPS_PROXY=http://127.0.0.1:3128`（或写进 `.env`）。本地模型地址永远直连，不受影响 |
 
 ### 历史上真实踩过的坑（都已修）
 
