@@ -22,5 +22,17 @@ echo   Checking local model service ...
 "%PYEXE%" "%~dp0ensure_ollama.py"
 echo.
 
-"%PYEXE%" "%~dp0bot.py" %*
+rem Process interlock: guard_a -^> bot -^> guard_b -^> guard_a
+rem Pass --no-guard or --check to skip interlock.
+set "GUARD=1"
+for %%A in (%*) do (
+  if "%%~A"=="--no-guard" set "GUARD=0"
+  if "%%~A"=="--check" set "GUARD=0"
+)
+if "%GUARD%"=="1" (
+  echo   Starting process interlock: guard_a -^> bot -^> guard_b -^> guard_a
+  "%PYEXE%" "%~dp0watchdog.py" --start
+) else (
+  "%PYEXE%" "%~dp0bot.py" %*
+)
 pause
