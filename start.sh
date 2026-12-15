@@ -54,47 +54,106 @@ import socket, ssl, os, sys
 HOST = "bots.qq.com"
 PORT = 443
 
-# 先看有没有代理：有代理就跳过直连预检（aiohttp 会自己走代理）
+# 先看有没有代理：有代理就按代理真实连一次（CONNECT 隧道），
+# 不能假设 aiohttp 会自动读环境变量——它默认 trust_env=False。
+from urllib.parse import urlsplit
+
 proxy = None
 for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
     if os.environ.get(k):
-        proxy = os.environ[k]
-        break
+        val = os.environ[k].strip()
+        if val:
+            proxy = val
+            break
+
+# 代理协议：程序只支持 http/https 代理（aiohttp 的 CONNECT 隧道）
+proxy_bad = False
 if proxy:
-    print("PROXY|%s" % proxy)
-    sys.exit(0)
-
-# DNS
-try:
-    infos = socket.getaddrinfo(HOST, PORT, proto=socket.IPPROTO_TCP)
-except socket.gaierror as e:
-    print("DNSFAIL|%s" % e)
-    sys.exit(0)
-addrs = sorted({i[4][0] for i in infos})
-
-# TCP
-last_err = None
-for fam, _t, _p, _c, sa in infos:
     try:
-        s = socket.socket(fam, socket.SOCK_STREAM)
-        s.settimeout(6)
-        s.connect(sa)
-        # TLS
+        _p = urlsplit(proxy)
+        if _p.scheme.lower() not in ("http", "https") or not _p.hostname:
+            proxy_bad = True
+    except Exception:
+        proxy_bad = True
+    if proxy_bad:
+        proxy = None
+
+def probe_direct():
+    try:
+        infos = socket.getaddrinfo(HOST, PORT, proto=socket.IPPROTO_TCP)
+    except socket.gaierror as e:
+        return ("DNSFAIL|%s" % e, None)
+    addrs = sorted({i[4][0] for i in infos})
+    last_err = None
+    for fam, _t, _p, _c, sa in infos:
+        try:
+            s = socket.socket(fam, socket.SOCK_STREAM)
+            s.settimeout(6)
+            s.connect(sa)
+            ctx = ssl.create_default_context()
+            ss = ctx.wrap_socket(s, server_hostname=HOST)
+            ver = ss.version()
+            ss.close()
+            return ("OK|%s|%s" % (sa[0], ver), None)
+        except OSError as e:
+            last_err = e
+        finally:
+            try:
+                s.close()
+            except Exception:
+                pass
+    return ("FAIL|%s|%s" % (",".join(addrs), last_err), last_err)
+
+def probe_proxy(url):
+    try:
+        p = urlsplit(url)
+        if p.scheme.lower() not in ("http", "https") or not p.hostname:
+            return ("FAIL|代理地址格式不对：%s" % url, None)
+        s = socket.create_connection((p.hostname, p.port or (443 if p.scheme.lower() == "https" else 80)), timeout=8)
+        s.settimeout(10)
+        req = ("CONNECT %s:%d HTTP/1.1\r\nHost: %s:%d\r\n\r\n" % (HOST, PORT, HOST, PORT)).encode("ascii")
+        s.sendall(req)
+        buf = b""
+        while b"\r\n\r\n" not in buf and len(buf) < 4096:
+            chunk = s.recv(1024)
+            if not chunk:
+                break
+            buf += chunk
+        first = buf.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+        if " 200" not in first:
+            return ("FAIL|代理拒绝隧道：%s" % first, None)
         ctx = ssl.create_default_context()
         ss = ctx.wrap_socket(s, server_hostname=HOST)
         ver = ss.version()
         ss.close()
-        print("OK|%s|%s" % (sa[0], ver))
-        sys.exit(0)
-    except OSError as e:
-        last_err = e
-    finally:
-        try:
-            s.close()
-        except Exception:
-            pass
+        return ("PROXYOK|%s|%s" % (url.split("@")[-1], ver), None)
+    except Exception as e:
+        return ("PROXYFAIL|%s|%s" % (url.split("@")[-1], e), e)
 
-print("FAIL|%s|%s" % (",".join(addrs), last_err))
+if proxy:
+    out, _ = probe_proxy(proxy)
+    if out.startswith("PROXYOK|"):
+        print(out)
+    else:
+        # 代理连不上时再试直连：直连能通说明可以不用代理
+        d, _ = probe_direct()
+        if d.startswith("OK|"):
+            print("PROXYFALLBACK|%s" % proxy.split("@")[-1])
+        elif d.startswith("DNSFAIL|"):
+            print(d)
+        elif out.startswith("PROXYFAIL|") and ("timed out" in out or "refused" in out.lower() or "Errno" in out):
+            # 代理进程本身连不上（常见：squid 没启动），直连也不通
+            print(out)
+        else:
+            # 代理通了但隧道被拒等：报直连的底层错误更有帮助
+            print(d)
+    sys.exit(0)
+
+out, _ = probe_direct()
+if proxy_bad and out.startswith("OK|"):
+    print("PROXYBAD|%s" % out)
+else:
+    print(out)
 PYEOF
 )
 
@@ -102,10 +161,36 @@ PYEOF
         OK\|*)
             # 连通正常，不啰嗦
             ;;
-        PROXY\|*)
-            echo "  检测到代理：${probe_out#PROXY|}"
-            echo "  （将由程序自行使用）"
+        PROXYBAD\|*)
+            echo "  [提示] 代理地址不是 http/https（例如 socks5），程序不支持；当前将直连"
+            echo "        当前直连可用：${probe_out#PROXYBAD|}"
             echo
+            ;;
+        PROXYOK\|*)
+            rest="${probe_out#PROXYOK|}"
+            echo "  检测到代理：${rest%%|*}（已连通，TLS ${rest#*|}）"
+            echo "  （QQ 平台请求与 WebSocket 将走该代理，本地模型地址直连）"
+            echo
+            ;;
+        PROXYFALLBACK\|*)
+            echo "  检测到代理 ${probe_out#PROXYFALLBACK|} 但连不上，将尝试直连"
+            echo
+            ;;
+        PROXYFAIL\|*)
+            rest="${probe_out#PROXYFAIL|}"
+            paddr="${rest%%|*}"
+            perr="${rest#*|}"
+            echo
+            echo "  [错误] 代理连不上：$paddr"
+            echo "  错误：$perr"
+            echo
+            echo "  检查代理服务是否在运行（例如 squid 监听 3128）："
+            echo "      ss -ltnp | grep 3128"
+            echo "  或换用直连/其它代理："
+            echo "      unset HTTPS_PROXY HTTP_PROXY"
+            echo "      ./start.sh"
+            echo
+            exit 1
             ;;
         DNSFAIL\|*)
             echo
