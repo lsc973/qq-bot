@@ -17,7 +17,10 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --no-deps -r requirements.txt
 
-COPY bot.py config.json ./
+COPY bot.py watchdog.py guard_a.py guard_b.py proxy_env.py config.json ./
+# bot.py 依赖的这些模块也要在（否则容器里起不来）
+COPY commands.py groups.py handover.py memory.py mute.py nicks.py qq_errors.py rate_limit.py local_llm.py ./
 
 # 凭据从环境变量读：QQ_BOT_APPID / QQ_BOT_SECRET
-CMD ["python", "bot.py"]
+# 进程互锁：watchdog 启动 guard_a，链路 guard_a -> bot -> guard_b -> guard_a
+CMD ["python", "watchdog.py", "--start"]
